@@ -7,3 +7,4 @@ dist/
 coverage/
 *.log
 .claude/settings.local.json
+tmp_*
