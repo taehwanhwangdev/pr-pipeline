@@ -18,6 +18,7 @@ GitHub PR 웹훅 → 큐 → LLM 분류·분석 → 테스트 → Slack 승인 �
 ## 명령
 - `npm run build` / `npm run lint` / `npm test` / `npm run typecheck`
 - `npm run migrate:create -- <이름>` / `npm run migrate:up` / `npm run migrate:down`
+- `npm test`는 `docker compose up -d`가 필요하다. 테스트는 `TEST_DATABASE_URL`(이름 `*_test`)을 쓰고, 시작할 때 마이그레이션을 전부 롤백했다가 다시 적용한다(`test/global-setup.ts`). 개발 DB는 건드리지 않는다.
 
 ## 규칙
 
