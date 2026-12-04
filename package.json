@@ -1,0 +1,46 @@
+{
+  "name": "pr-pipeline",
+  "version": "1.0.0",
+  "description": "GitHub PR 자동 분석·승인 파이프라인",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate:create": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate create -j sql",
+    "migrate:up": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate up",
+    "migrate:down": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate down",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taehwanhwangdev/pr-pipeline.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/taehwanhwangdev/pr-pipeline/issues"
+  },
+  "homepage": "https://github.com/taehwanhwangdev/pr-pipeline#readme",
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.16.0",
+    "node-pg-migrate": "^9.0.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  }
+}
