@@ -19,6 +19,10 @@ const PATTERNS = [
   ["비밀 이름에 값 대입", /\b[A-Z0-9_]*(SECRET|TOKEN|API_KEY|PRIVATE_KEY|PASSWORD)[A-Z0-9_]*\s*[:=]\s*["']?[A-Za-z0-9_\-./+=]{12,}/],
 ];
 
+// 오탐 줄 단위 허용: 줄 끝에 이 주석이 있으면 그 줄만 검사하지 않는다. 진짜 값에는 쓰지 않는다.
+// 파일·폴더 단위 제외는 두지 않는다.
+const ALLOW_COMMENT = /\/\/\s*secret-scan:\s*allow\s*$/;
+
 const files = git("diff", "--cached", "--name-only", "--diff-filter=ACMR")
   .split("\n")
   .filter(Boolean);
@@ -36,6 +40,7 @@ for (const file of files) {
   const diff = git("diff", "--cached", "-U0", "--", file);
   for (const line of diff.split("\n")) {
     if (!line.startsWith("+") || line.startsWith("+++")) continue;
+    if (ALLOW_COMMENT.test(line)) continue;
     for (const [name, re] of PATTERNS) {
       if (re.test(line)) {
         problems.push(`${file}: ${name} 의심 → ${line.slice(1, 80).trim()}`);
@@ -47,6 +52,6 @@ for (const file of files) {
 if (problems.length > 0) {
   console.error("✖ 비밀 값으로 보이는 내용이 스테이징되어 커밋을 막았습니다:");
   for (const p of problems) console.error("  - " + p);
-  console.error("오탐이면 값을 .env로 옮기거나 패턴을 조정하세요.");
+  console.error("오탐이면 값을 .env로 옮기거나, 테스트용 가짜 값이면 그 줄 끝에 `// secret-scan: allow`를 다세요.");
   process.exit(1);
 }

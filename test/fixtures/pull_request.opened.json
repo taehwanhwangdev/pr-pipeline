@@ -1,0 +1,58 @@
+{
+  "action": "opened",
+  "number": 1,
+  "pull_request": {
+    "url": "https://api.github.com/repos/me/sample/pulls/1",
+    "id": 2000000001,
+    "number": 1,
+    "state": "open",
+    "title": "Add greeting",
+    "user": { "login": "me", "id": 1001, "type": "User" },
+    "body": null,
+    "created_at": "2026-12-04T09:00:00Z",
+    "updated_at": "2026-12-04T09:00:00Z",
+    "draft": false,
+    "head": {
+      "label": "me:feature/greeting",
+      "ref": "feature/greeting",
+      "sha": "1111111111111111111111111111111111111111",
+      "user": { "login": "me", "id": 1001, "type": "User" },
+      "repo": {
+        "id": 900000001,
+        "name": "sample",
+        "full_name": "me/sample",
+        "private": true,
+        "owner": { "login": "me", "id": 1001, "type": "User" },
+        "fork": false
+      }
+    },
+    "base": {
+      "label": "me:main",
+      "ref": "main",
+      "sha": "0000000000000000000000000000000000000000",
+      "user": { "login": "me", "id": 1001, "type": "User" },
+      "repo": {
+        "id": 900000001,
+        "name": "sample",
+        "full_name": "me/sample",
+        "private": true,
+        "owner": { "login": "me", "id": 1001, "type": "User" },
+        "fork": false
+      }
+    },
+    "merged": false,
+    "commits": 1,
+    "additions": 3,
+    "deletions": 0,
+    "changed_files": 1
+  },
+  "repository": {
+    "id": 900000001,
+    "name": "sample",
+    "full_name": "me/sample",
+    "private": true,
+    "owner": { "login": "me", "id": 1001, "type": "User" },
+    "fork": false
+  },
+  "sender": { "login": "me", "id": 1001, "type": "User" }
+}

@@ -1,0 +1,14 @@
+{
+  "zen": "Keep it logically awesome.",
+  "hook_id": 500000001,
+  "hook": { "type": "Repository", "id": 500000001, "active": true, "events": ["pull_request"] },
+  "repository": {
+    "id": 900000001,
+    "name": "sample",
+    "full_name": "me/sample",
+    "private": true,
+    "owner": { "login": "me", "id": 1001, "type": "User" },
+    "fork": false
+  },
+  "sender": { "login": "me", "id": 1001, "type": "User" }
+}
