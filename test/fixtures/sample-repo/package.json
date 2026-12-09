@@ -1,0 +1,9 @@
+{
+  "name": "sample-repo",
+  "private": true,
+  "type": "module",
+  "description": "pr-pipeline 테스트 실행 단계용 샘플 저장소. node --test(Node 내장 러너)로 실행하고 추가 패키지는 없다.",
+  "scripts": {
+    "test": "node --test \"**/*.test.ts\""
+  }
+}

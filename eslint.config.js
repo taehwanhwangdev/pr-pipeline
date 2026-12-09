@@ -2,7 +2,8 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "node_modules/", "coverage/"] },
+  // test/fixtures/sample-repo: 따로 실행하는 샘플 저장소(.ts 확장자 import). 루트 tsconfig 밖이다
+  { ignores: ["dist/", "node_modules/", "coverage/", "test/fixtures/sample-repo/"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

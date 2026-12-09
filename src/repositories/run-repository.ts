@@ -33,3 +33,20 @@ export async function transitionStatus(
 
   return true;
 }
+
+// 아래는 직접 작성 대상(웹훅 멱등·상태 전이)이 아닌 단순 조회다.
+
+export interface RunRef {
+  repo: string;
+  prNumber: number;
+  headSha: string;
+}
+
+/** 작업이 가리키는 PR 커밋. 없는 작업이면 null */
+export async function findRunRef(client: pg.ClientBase | pg.Pool, runId: string): Promise<RunRef | null> {
+  const result = await client.query<RunRef>(
+    `SELECT repo, pr_number AS "prNumber", head_sha AS "headSha" FROM pipeline_runs WHERE id = $1`,
+    [runId],
+  );
+  return result.rows[0] ?? null;
+}

@@ -12,6 +12,17 @@ function optional(name: string, fallback: string): string {
   return value === undefined || value === "" ? fallback : value;
 }
 
+/** 양의 정수 환경 변수. 없으면 fallback, 형식이 틀리면 시작할 때 실패한다. */
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`환경 변수 ${name}은(는) 양의 정수여야 합니다: ${raw}`);
+  }
+  return value;
+}
+
 export interface Config {
   port: number;
   databaseUrl: string;
@@ -45,10 +56,16 @@ export function loadConfig(): Config {
   };
 }
 
-/** 워커는 웹훅 비밀 값이 필요 없다. DB와 Redis만 읽는다. */
-export function loadWorkerConfig(): Pick<Config, "databaseUrl" | "redisUrl"> {
+export interface WorkerConfig extends Pick<Config, "databaseUrl" | "redisUrl"> {
+  /** 테스트 실행 제한 시간(ms) [임시]. 넘으면 테스트 프로세스를 종료하고 시간 초과로 기록한다 (spec 5절) */
+  testRunTimeoutMs: number;
+}
+
+/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계 설정만 읽는다. */
+export function loadWorkerConfig(): WorkerConfig {
   return {
     databaseUrl: required("DATABASE_URL"),
     redisUrl: required("REDIS_URL"),
+    testRunTimeoutMs: positiveInt("TEST_RUN_TIMEOUT_MS", 120_000),
   };
 }
