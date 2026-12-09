@@ -10,13 +10,26 @@ import type { RunStatus } from "../run-status.js";
 // 반드시 트랜잭션 안에서 호출한다: 잠금은 커밋·롤백 때 풀리므로, 트랜잭션 밖(자동 커밋)에서 부르면
 // 잠금이 문장 하나가 끝나자마자 풀려 "확인 → 변경" 사이에 다른 워커가 끼어들 수 있다.
 // 서비스의 transitionRun이 전이 1번마다 withTransaction으로 감싸서 부른다.
-/* eslint-disable @typescript-eslint/no-unused-vars -- 본문을 직접 작성할 때 이 주석 두 줄을 지운다 */
-export function transitionStatus(
+export async function transitionStatus(
   client: pg.ClientBase,
   runId: string,
   expectedFrom: RunStatus,
   to: RunStatus,
 ): Promise<boolean> {
-  throw new Error("not implemented");
+  const result = await client.query<{ status: string }>(
+    `SELECT status FROM pipeline_runs WHERE id=$1 FOR NO KEY UPDATE`,
+    [runId],
+  );
+
+  const currentStatus = result.rows[0]?.status;
+  if (currentStatus !== expectedFrom) {
+    return false;
+  }
+
+  await client.query(
+    `UPDATE pipeline_runs SET status = $2, status_changed_at = now() WHERE id = $1`,
+    [runId, to],
+  );
+
+  return true;
 }
-/* eslint-enable @typescript-eslint/no-unused-vars */
