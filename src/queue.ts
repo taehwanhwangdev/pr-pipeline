@@ -1,5 +1,8 @@
 // 큐에는 작업 ID만 넣는다. 상태의 기준 데이터는 PostgreSQL (spec 0절, 3절).
-// 실제 구현(BullMQ)은 U3에서 추가한다.
+// 실제 구현(BullMQ)은 bullmq-queue.ts. 테스트는 아래 FakeRunQueue를 쓴다.
+
+/** BullMQ 큐 이름. 웹훅 서버(등록)와 워커(소비)가 같은 이름을 쓴다. */
+export const RUN_QUEUE_NAME = "pipeline-runs";
 
 export interface RunQueue {
   /** pipeline_runs.id를 큐에 등록한다. 큐 작업 ID는 jobIdForRun(runId). */
@@ -9,6 +12,12 @@ export interface RunQueue {
 /** BullMQ는 숫자만으로 된 작업 ID를 쓸 수 없으므로 접두어를 붙인다. */
 export function jobIdForRun(runId: string): string {
   return `run-${runId}`;
+}
+
+/** jobIdForRun의 역. 형식이 다르면 null (다른 곳에서 넣은 작업은 처리하지 않는다). */
+export function runIdFromJobId(jobId: string | undefined): string | null {
+  const match = /^run-(\d+)$/.exec(jobId ?? "");
+  return match?.[1] ?? null;
 }
 
 /**

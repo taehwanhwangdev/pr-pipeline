@@ -44,3 +44,11 @@ export function loadConfig(): Config {
     allowedGithubLogins: parseAllowedLogins(optional("ALLOWED_GITHUB_LOGINS", "")),
   };
 }
+
+/** 워커는 웹훅 비밀 값이 필요 없다. DB와 Redis만 읽는다. */
+export function loadWorkerConfig(): Pick<Config, "databaseUrl" | "redisUrl"> {
+  return {
+    databaseUrl: required("DATABASE_URL"),
+    redisUrl: required("REDIS_URL"),
+  };
+}

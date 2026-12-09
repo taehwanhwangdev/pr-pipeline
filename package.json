@@ -6,6 +6,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "worker": "npm run build && node --env-file-if-exists=.env dist/workers/main.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate:create": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate create -j sql",
@@ -25,7 +26,9 @@
   },
   "homepage": "https://github.com/taehwanhwangdev/pr-pipeline#readme",
   "dependencies": {
+    "bullmq": "^6.7.13",
     "express": "^5.3.0",
+    "ioredis": "^6.1.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {

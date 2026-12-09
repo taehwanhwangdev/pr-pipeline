@@ -61,3 +61,34 @@ export function delayEveryQuery(pool: pg.Pool, ms: number): void {
     client.query = delayed as typeof client.query;
   });
 }
+
+/** 상태 전이·워커 테스트 준비용: 원하는 상태의 작업 1개를 바로 만든다. 새 작업 id를 돌려준다. */
+export async function insertRunWithStatus(
+  pool: pg.Pool,
+  repo: string,
+  status: string,
+  headSha: string = "a".repeat(40),
+): Promise<string> {
+  const res = await pool.query<{ id: string }>(
+    `INSERT INTO pipeline_runs (repo, pr_number, head_sha, status) VALUES ($1, 1, $2, $3) RETURNING id`,
+    [repo, headSha, status],
+  );
+  const id = res.rows[0]?.id;
+  if (id === undefined) throw new Error("insert returned no row");
+  return id;
+}
+
+export interface RunStatusRow {
+  status: string;
+  statusChangedAt: Date;
+}
+
+export async function runStatus(pool: pg.Pool, runId: string): Promise<RunStatusRow> {
+  const res = await pool.query<RunStatusRow>(
+    `SELECT status, status_changed_at AS "statusChangedAt" FROM pipeline_runs WHERE id = $1`,
+    [runId],
+  );
+  const row = res.rows[0];
+  if (row === undefined) throw new Error(`run ${runId} not found`);
+  return row;
+}

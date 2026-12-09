@@ -1,0 +1,22 @@
+import type pg from "pg";
+import { withTransaction } from "../db.js";
+import { transitionStatus } from "../repositories/run-repository.js";
+import { assertAllowedTransition, type RunStatus } from "../run-status.js";
+
+/**
+ * 상태 전이 1번 = 트랜잭션 1번 (spec 2절).
+ * 허용 전이 목록에 없으면 트랜잭션을 열기 전에 DisallowedTransitionError를 던진다.
+ * 바꿨으면 true, 현재 상태가 expectedFrom이 아니어서 손 뗐으면 false.
+ *
+ * 트랜잭션은 잠금 → 확인 → 변경만 하고 바로 커밋한다. LLM 호출·테스트 실행처럼 오래 걸리는 단계는
+ * 이 함수 밖에서, 트랜잭션·잠금 없이 한다.
+ */
+export async function transitionRun(
+  pool: pg.Pool,
+  runId: string,
+  expectedFrom: RunStatus,
+  to: RunStatus,
+): Promise<boolean> {
+  assertAllowedTransition(expectedFrom, to);
+  return withTransaction(pool, (client) => transitionStatus(client, runId, expectedFrom, to));
+}
