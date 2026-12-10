@@ -1,6 +1,9 @@
 import type pg from "pg";
+import type { RunQueue } from "../queue.js";
+import { findRunRef, findRunStatus } from "../repositories/run-repository.js";
 import type { RunStatus } from "../run-status.js";
 import type { Classification, Classifier } from "./classifier.js";
+import { checkPullRequestHead } from "./head-check.js";
 import { transitionRun } from "./run-status-service.js";
 import { runTestStage, type TestStageDeps, type TestStageResult } from "./test-stage.js";
 
@@ -48,16 +51,40 @@ export async function processRun(deps: RunPipelineDeps, runId: string): Promise<
   return { outcome: "advanced", status: next };
 }
 
-export type ProcessRunThroughTestsResult = ProcessRunResult | (TestStageResult & { stage: "test" });
+export type ProcessRunThroughTestsResult =
+  | ProcessRunResult
+  | (TestStageResult & { stage: "test" })
+  /** PR의 실제 head가 작업의 SHA와 달라서 손 뗌. newRunId: 진짜 head로 새로 만든 작업(없으면 null) */
+  | { outcome: "stale_head"; headSha: string; newRunId: string | null; enqueued: boolean };
+
+export interface WorkerPipelineDeps extends RunPipelineDeps, TestStageDeps {
+  /**
+   * head 확인에서 새 작업을 만들었을 때 등록할 큐. 워커(main.ts)는 항상 넘긴다.
+   * 선택 항목인 이유: 이 함수를 큐 없이 부르는 커밋된 테스트가 있다. 없으면 새 작업은 대기로 남고 재조정 작업이 등록한다.
+   */
+  queue?: RunQueue;
+}
 
 /**
- * 워커가 부르는 흐름: 분류 단계를 진행하고, 테스트 중까지 왔으면 이어서 테스트 단계를 진행한다.
+ * 워커가 부르는 흐름: (대기이면) PR head 확인 → 분류 단계 → 테스트 중까지 왔으면 테스트 단계.
  * 테스트 단계 결과에는 stage: "test"를 붙인다(실패·시간 초과도 승인 대기로 가고 test.result에 표시).
  */
 export async function processRunThroughTests(
-  deps: RunPipelineDeps & TestStageDeps,
+  deps: WorkerPipelineDeps,
   runId: string,
 ): Promise<ProcessRunThroughTestsResult> {
+  // 웹훅 도착 순서 역전 대응 (spec 1절 한계, 결정 C): 대기인 작업만 GitHub에 묻는다.
+  // 여기서 읽은 상태는 잠그지 않은 값이다. 실제로 대기인지는 processRun의 첫 전이(잠금 → 확인)가 다시 확인한다.
+  if ((await findRunStatus(deps.pool, runId)) === "queued") {
+    const ref = await findRunRef(deps.pool, runId);
+    if (ref !== null) {
+      const head = await checkPullRequestHead(deps, runId, ref);
+      if (head.outcome === "stale") {
+        return { outcome: "stale_head", headSha: head.headSha, newRunId: head.newRunId, enqueued: head.enqueued };
+      }
+    }
+  }
+
   const classified = await processRun(deps, runId);
   if (classified.outcome !== "advanced" || classified.status !== "testing") return classified;
   return { ...(await runTestStage(deps, runId)), stage: "test" };

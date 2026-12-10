@@ -85,15 +85,53 @@ export function loadReconcileConfig(): ReconcileConfig {
   };
 }
 
+/** 가짜 모드가 기본값. 실제 모드는 PIPELINE_MODE=real로만 켠다 (spec 7절) */
+export type PipelineMode = "fake" | "real";
+
+export function loadPipelineMode(): PipelineMode {
+  const raw = optional("PIPELINE_MODE", "fake");
+  if (raw !== "fake" && raw !== "real") {
+    throw new Error(`환경 변수 PIPELINE_MODE는 fake 또는 real이어야 합니다: ${raw}`);
+  }
+  return raw;
+}
+
+/** 실제 GitHub 클라이언트 설정. 토큰 값은 로그·오류 메시지에 쓰지 않는다 */
+export interface GithubConfig {
+  token: string;
+  tarballLimits: {
+    /** 받는 tarball(압축) 크기 상한 [임시] */
+    maxCompressedBytes: number;
+    /** 푼 tar 크기 상한 [임시] (압축 폭탄 방지) */
+    maxUnpackedBytes: number;
+  };
+}
+
+export function loadGithubConfig(): GithubConfig {
+  return {
+    token: required("GITHUB_TOKEN"),
+    tarballLimits: {
+      maxCompressedBytes: positiveInt("GITHUB_TARBALL_MAX_BYTES", 50 * 1024 * 1024),
+      maxUnpackedBytes: positiveInt("GITHUB_TARBALL_MAX_UNPACKED_BYTES", 200 * 1024 * 1024),
+    },
+  };
+}
+
 export interface WorkerConfig extends ReconcileConfig {
   /** 테스트 실행 제한 시간(ms) [임시]. 넘으면 테스트 프로세스를 종료하고 시간 초과로 기록한다 (spec 5절) */
   testRunTimeoutMs: number;
+  pipelineMode: PipelineMode;
+  /** 실제 모드일 때만 있다 */
+  github: GithubConfig | null;
 }
 
-/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업 설정만 읽는다. */
+/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub 설정만 읽는다. */
 export function loadWorkerConfig(): WorkerConfig {
+  const pipelineMode = loadPipelineMode();
   return {
     ...loadReconcileConfig(),
     testRunTimeoutMs: positiveInt("TEST_RUN_TIMEOUT_MS", 120_000),
+    pipelineMode,
+    github: pipelineMode === "real" ? loadGithubConfig() : null,
   };
 }
