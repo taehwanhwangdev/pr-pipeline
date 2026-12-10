@@ -14,6 +14,7 @@ GitHub PR 웹훅 → 큐 → LLM 분류·분석 → 테스트 → Slack 승인 �
 - `src/services` — 흐름과 판단, 트랜잭션 경계
 - `src/repositories` — SQL. 쿼리는 여기서만
 - `src/workers` — BullMQ 워커, 재조정 작업
+- `src/cli` — CLI 진입점 (`npm run requeue`, `npm run reconcile`)
 
 ## 명령
 - `npm run build` / `npm run lint` / `npm test` / `npm run typecheck`
@@ -32,6 +33,7 @@ GitHub PR 웹훅 → 큐 → LLM 분류·분석 → 테스트 → Slack 승인 �
    - 해당 repository 함수는 **시그니처와 `// TODO(직접 작성): ...` 주석만** 두고 본문은 `throw new Error("not implemented")`로 둔다.
    - 그 함수를 검증하는 테스트와 주변 코드(라우터·서비스·트랜잭션 처리)는 작성해도 된다.
 5. **spec.md와 다른 설계가 필요하면 코드를 바꾸지 말고 먼저 제안한다.** (무엇이 다른지 / 왜 / 대안 / 대가)
+6. **결과 보고·질문·판단 요청은 한국어로 쓴다.** 코드, SQL, 파일 경로, 명령어, 에러 원문은 그대로 둔다.
 
 ## 코드 관례
 - 상태 기준 데이터는 PostgreSQL. 큐에는 작업 ID(`run-<id>`)만 넣는다.

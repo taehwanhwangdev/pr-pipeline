@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { withTransaction } from "../db.js";
-import { transitionStatus } from "../repositories/run-repository.js";
+import { setFailureReason, transitionStatus, type FailureReason } from "../repositories/run-repository.js";
 import { assertAllowedTransition, type RunStatus } from "../run-status.js";
 
 /**
@@ -19,4 +19,22 @@ export async function transitionRun(
 ): Promise<boolean> {
   assertAllowedTransition(expectedFrom, to);
   return withTransaction(pool, (client) => transitionStatus(client, runId, expectedFrom, to));
+}
+
+/**
+ * 처리 중 상태 → 실패 + 실패 사유 기록을 한 트랜잭션으로 (spec 2절·3절).
+ * transitionStatus가 true일 때만 사유를 쓴다. 상태가 예상과 달라 손 뗐으면 아무것도 바꾸지 않고 false.
+ */
+export async function failRun(
+  pool: pg.Pool,
+  runId: string,
+  expectedFrom: RunStatus,
+  reason: FailureReason,
+): Promise<boolean> {
+  assertAllowedTransition(expectedFrom, "failed");
+  return withTransaction(pool, async (client) => {
+    if (!(await transitionStatus(client, runId, expectedFrom, "failed"))) return false;
+    await setFailureReason(client, runId, reason);
+    return true;
+  });
 }

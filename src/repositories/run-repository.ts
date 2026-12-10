@@ -50,3 +50,60 @@ export async function findRunRef(client: pg.ClientBase | pg.Pool, runId: string)
   );
   return result.rows[0] ?? null;
 }
+
+/** 작업의 현재 상태. 없는 작업이면 null */
+export async function findRunStatus(client: pg.ClientBase | pg.Pool, runId: string): Promise<RunStatus | null> {
+  const result = await client.query<{ status: RunStatus }>(`SELECT status FROM pipeline_runs WHERE id = $1`, [
+    runId,
+  ]);
+  return result.rows[0]?.status ?? null;
+}
+
+export interface StaleRun {
+  id: string;
+  status: RunStatus;
+}
+
+/**
+ * 재조정 작업용: statuses 중 하나이고 상태가 바뀐 지 olderThanMs보다 오래된 작업 (오래된 순).
+ * 시각 비교는 DB의 now() 기준(앱과 DB의 시계 차이 방지). 잠그지 않는 조회다.
+ * 바꾸는 쪽은 한 줄씩 transitionStatus(잠금 → 확인 → 변경)로 다시 확인한다.
+ */
+export async function findStaleRuns(
+  client: pg.ClientBase | pg.Pool,
+  statuses: readonly RunStatus[],
+  olderThanMs: number,
+): Promise<StaleRun[]> {
+  const result = await client.query<StaleRun>(
+    `SELECT id, status
+       FROM pipeline_runs
+      WHERE status = ANY($1::text[])
+        AND status_changed_at < now() - $2::bigint * interval '1 millisecond'
+      ORDER BY status_changed_at, id`,
+    [statuses, olderThanMs],
+  );
+  return result.rows;
+}
+
+/**
+ * 수동 재처리용: 재분석 횟수를 0으로 되돌린다. 실패 → 대기 전이와 같은 트랜잭션 안에서 부른다.
+ * 상태 확인은 하지 않는다(호출하는 쪽이 transitionStatus로 이미 잠그고 확인했다).
+ */
+export async function resetReanalysisCount(client: pg.ClientBase, runId: string): Promise<void> {
+  await client.query(`UPDATE pipeline_runs SET reanalysis_count = 0 WHERE id = $1`, [runId]);
+}
+
+/** 실패 사유 (pipeline_runs.failure_reason CHECK와 같은 값) */
+export type FailureReason = "timeout" | "retry_exhausted";
+
+/**
+ * 실패 사유를 기록하거나(reason) 지운다(null). 상태 전이와 같은 트랜잭션 안에서,
+ * transitionStatus가 true를 돌려준 뒤에만 부른다(줄이 이미 잠겨 있고 상태도 확인됐다).
+ */
+export async function setFailureReason(
+  client: pg.ClientBase,
+  runId: string,
+  reason: FailureReason | null,
+): Promise<void> {
+  await client.query(`UPDATE pipeline_runs SET failure_reason = $2 WHERE id = $1`, [runId, reason]);
+}

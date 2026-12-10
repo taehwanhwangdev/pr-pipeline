@@ -56,16 +56,44 @@ export function loadConfig(): Config {
   };
 }
 
-export interface WorkerConfig extends Pick<Config, "databaseUrl" | "redisUrl"> {
+/** DB와 큐만 쓰는 명령(requeue CLI 등)의 설정 */
+export type QueueClientConfig = Pick<Config, "databaseUrl" | "redisUrl">;
+
+export function loadQueueClientConfig(): QueueClientConfig {
+  return {
+    databaseUrl: required("DATABASE_URL"),
+    redisUrl: required("REDIS_URL"),
+  };
+}
+
+/** 재조정 작업 설정 (spec 3절). 전부 [임시], 시도 기록의 실제 소요 시간을 보고 조정한다 */
+export interface ReconcileConfig extends QueueClientConfig {
+  /** 처리 중 상태로 이보다 오래 머문 작업은 실패(시간 초과) 처리 */
+  stuckRunTimeoutMs: number;
+  /** 워커 프로세스에서 재조정 작업을 돌리는 주기 */
+  reconcileIntervalMs: number;
+  /** 대기 상태로 이보다 오래 머문 작업은 큐에 다시 등록 */
+  reconcileQueuedAgeMs: number;
+}
+
+export function loadReconcileConfig(): ReconcileConfig {
+  return {
+    ...loadQueueClientConfig(),
+    stuckRunTimeoutMs: positiveInt("STUCK_RUN_TIMEOUT_MS", 600_000),
+    reconcileIntervalMs: positiveInt("RECONCILE_INTERVAL_MS", 60_000),
+    reconcileQueuedAgeMs: positiveInt("RECONCILE_QUEUED_AGE_MS", 60_000),
+  };
+}
+
+export interface WorkerConfig extends ReconcileConfig {
   /** 테스트 실행 제한 시간(ms) [임시]. 넘으면 테스트 프로세스를 종료하고 시간 초과로 기록한다 (spec 5절) */
   testRunTimeoutMs: number;
 }
 
-/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계 설정만 읽는다. */
+/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업 설정만 읽는다. */
 export function loadWorkerConfig(): WorkerConfig {
   return {
-    databaseUrl: required("DATABASE_URL"),
-    redisUrl: required("REDIS_URL"),
+    ...loadReconcileConfig(),
     testRunTimeoutMs: positiveInt("TEST_RUN_TIMEOUT_MS", 120_000),
   };
 }
