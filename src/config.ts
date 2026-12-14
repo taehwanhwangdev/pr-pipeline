@@ -117,15 +117,54 @@ export function loadGithubConfig(): GithubConfig {
   };
 }
 
+/** 실제 OpenAI 클라이언트 설정. 키 값은 로그·오류 메시지·출력에 쓰지 않는다 */
+export interface OpenAiConfig {
+  apiKey: string;
+  /** 경량 분류 모델 [임시] */
+  lightModel: string;
+  /** LLM 호출 1번의 제한 시간(ms) [임시]. 넘으면 시간 초과(재시도 대상) */
+  timeoutMs: number;
+}
+
+export function loadOpenAiConfig(): OpenAiConfig {
+  return {
+    apiKey: required("OPENAI_API_KEY"),
+    lightModel: optional("OPENAI_LIGHT_MODEL", "gpt-5.4-mini"),
+    timeoutMs: positiveInt("LLM_TIMEOUT_MS", 30_000),
+  };
+}
+
+/** 분류 단계 설정 (spec 4절). 숫자는 전부 [임시] */
+export interface LlmConfig {
+  /** diff가 이보다 크면(바이트) LLM 없이 "diff가 커서 분석 생략" */
+  diffMaxBytes: number;
+  /** 하루(DB now() 기준) LLM 호출 수 상한. 닿으면 "일일 호출 상한으로 분석 생략" */
+  dailyCallLimit: number;
+  /** LLM 재시도 최대 횟수 (첫 호출 제외) */
+  maxRetries: number;
+  /** 실제 모드일 때만 있다 */
+  openai: OpenAiConfig | null;
+}
+
+export function loadLlmConfig(pipelineMode: PipelineMode): LlmConfig {
+  return {
+    diffMaxBytes: positiveInt("DIFF_MAX_BYTES", 200 * 1024),
+    dailyCallLimit: positiveInt("LLM_DAILY_CALL_LIMIT", 100),
+    maxRetries: positiveInt("LLM_MAX_RETRIES", 3),
+    openai: pipelineMode === "real" ? loadOpenAiConfig() : null,
+  };
+}
+
 export interface WorkerConfig extends ReconcileConfig {
   /** 테스트 실행 제한 시간(ms) [임시]. 넘으면 테스트 프로세스를 종료하고 시간 초과로 기록한다 (spec 5절) */
   testRunTimeoutMs: number;
   pipelineMode: PipelineMode;
   /** 실제 모드일 때만 있다 */
   github: GithubConfig | null;
+  llm: LlmConfig;
 }
 
-/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub 설정만 읽는다. */
+/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub·LLM 설정만 읽는다. */
 export function loadWorkerConfig(): WorkerConfig {
   const pipelineMode = loadPipelineMode();
   return {
@@ -133,5 +172,6 @@ export function loadWorkerConfig(): WorkerConfig {
     testRunTimeoutMs: positiveInt("TEST_RUN_TIMEOUT_MS", 120_000),
     pipelineMode,
     github: pipelineMode === "real" ? loadGithubConfig() : null,
+    llm: loadLlmConfig(pipelineMode),
   };
 }

@@ -10,6 +10,7 @@
     "reconcile": "npm run build && node --env-file-if-exists=.env dist/cli/reconcile.js",
     "requeue": "npm run build && node --env-file-if-exists=.env dist/cli/requeue.js",
     "github:check": "npm run build && node --env-file-if-exists=.env dist/cli/github-check.js",
+    "llm:check": "npm run build && node --env-file-if-exists=.env dist/cli/llm-check.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate:create": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate create -j sql",

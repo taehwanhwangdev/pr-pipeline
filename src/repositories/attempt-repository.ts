@@ -54,3 +54,21 @@ export async function insertRunAttempt(client: pg.ClientBase | pg.Pool, attempt:
   if (id === undefined) throw new Error("run_attempts insert returned no row");
   return id;
 }
+
+/** 하루 호출 수 상한(spec 4절)에 세는 LLM 시도 종류 */
+export const LLM_ATTEMPT_KINDS: readonly AttemptKind[] = ["light_classify", "deep_analyze", "root_cause"];
+
+/**
+ * 오늘 LLM 호출 수: LLM 종류 시도 기록 중 started_at이 DB now()의 오늘(세션 시간대 기준 0시 이후)인 줄 수.
+ * 성공·실패와 상관없이 호출 1번 = 1줄로 센다. 잠그지 않는 조회다(상한은 근사치로 충분하다).
+ */
+export async function countLlmCallsToday(client: pg.ClientBase | pg.Pool): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+       FROM run_attempts
+      WHERE kind = ANY($1::text[])
+        AND started_at >= date_trunc('day', now())`,
+    [LLM_ATTEMPT_KINDS],
+  );
+  return result.rows[0]?.count ?? 0;
+}

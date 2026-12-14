@@ -4,21 +4,41 @@ import { loadWorkerConfig } from "../config.js";
 import { createPool } from "../db.js";
 import { FakeGithubClient, type GithubClient } from "../github.js";
 import { HttpGithubClient } from "../github-http.js";
+import { FakeLlmClient, type LlmClient } from "../llm.js";
+import { OpenAiLlmClient } from "../llm-openai.js";
+import type { ClassificationStageDeps } from "../services/classification-stage.js";
 import { FakeClassifier } from "../services/classifier.js";
+import { PendingDeepAnalyzer } from "../services/deep-analyzer.js";
+import { DEFAULT_RETRY_DELAYS } from "../services/llm-retry.js";
 import { reconcileOnce } from "../services/reconcile.js";
 import { processRunThroughTests } from "../services/run-pipeline.js";
 import { NodeTestRunner } from "../test-runner.js";
 import { startReconcileLoop } from "./reconcile-loop.js";
 import { createRunWorker } from "./run-worker.js";
 
-// npm run worker. 분류(U6)는 아직 가짜. GitHub은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜).
+// npm run worker. GitHub·LLM은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜). 고성능 분석은 U7 전까지 빈 결과.
 // 테스트는 샘플 저장소에서 실제로 실행한다(PR 소스 받기 downloadSource는 아직 연결하지 않음).
 // src/workers/와 dist/workers/ 둘 다 두 단계 위가 저장소 루트다.
 const SAMPLE_REPO_DIR = fileURLToPath(new URL("../../test/fixtures/sample-repo/", import.meta.url));
 
 const config = loadWorkerConfig();
 const pool = createPool(config.databaseUrl);
+// processRun 경로용(분류 단계 의존성이 있으면 쓰지 않는다). WorkerPipelineDeps가 요구해서 넘긴다
 const classifier = new FakeClassifier();
+const llm: LlmClient =
+  config.llm.openai === null
+    ? new FakeLlmClient()
+    : new OpenAiLlmClient({
+        apiKey: config.llm.openai.apiKey,
+        model: config.llm.openai.lightModel,
+        timeoutMs: config.llm.openai.timeoutMs,
+      });
+const classification: ClassificationStageDeps = {
+  llm,
+  deepAnalyzer: new PendingDeepAnalyzer(),
+  limits: { diffMaxBytes: config.llm.diffMaxBytes, dailyCallLimit: config.llm.dailyCallLimit },
+  retry: { maxRetries: config.llm.maxRetries, ...DEFAULT_RETRY_DELAYS },
+};
 const github: GithubClient =
   config.github === null
     ? new FakeGithubClient()
@@ -34,7 +54,7 @@ const queue = new BullRunQueue({ redisUrl: config.redisUrl });
 
 const worker = createRunWorker({
   redisUrl: config.redisUrl,
-  process: (runId) => processRunThroughTests({ pool, classifier, github, testRunner, queue, log }, runId),
+  process: (runId) => processRunThroughTests({ pool, classifier, classification, github, testRunner, queue, log }, runId),
   log,
 });
 // 재조정 작업: 오래된 대기 작업 재등록 + 멈춘 처리 중 작업 실패 처리 (spec 3절)

@@ -94,7 +94,7 @@ export async function resetReanalysisCount(client: pg.ClientBase, runId: string)
 }
 
 /** 실패 사유 (pipeline_runs.failure_reason CHECK와 같은 값) */
-export type FailureReason = "timeout" | "retry_exhausted";
+export type FailureReason = "timeout" | "retry_exhausted" | "llm_non_retryable";
 
 /**
  * 실패 사유를 기록하거나(reason) 지운다(null). 상태 전이와 같은 트랜잭션 안에서,
