@@ -6,7 +6,9 @@ import { createWebhookRouter } from "./routes/webhooks.js";
 import { receiveWebhook } from "./services/webhook-service.js";
 
 export interface AppDeps {
-  config: Pick<Config, "webhookSecret" | "webhookBodyLimit" | "allowedGithubLogins">;
+  /** enqueueTimeoutMs는 생략 가능(기본 DEFAULT_ENQUEUE_TIMEOUT_MS) */
+  config: Pick<Config, "webhookSecret" | "webhookBodyLimit" | "allowedGithubLogins"> &
+    Partial<Pick<Config, "enqueueTimeoutMs">>;
   pool: pg.Pool;
   queue: RunQueue;
   log?: (message: string, error: unknown) => void;
@@ -31,7 +33,13 @@ export function createApp(deps: AppDeps): Express {
       log,
       receive: (input) =>
         receiveWebhook(
-          { pool: deps.pool, queue: deps.queue, allowedLogins: deps.config.allowedGithubLogins, log },
+          {
+            pool: deps.pool,
+            queue: deps.queue,
+            allowedLogins: deps.config.allowedGithubLogins,
+            log,
+            ...(deps.config.enqueueTimeoutMs === undefined ? {} : { enqueueTimeoutMs: deps.config.enqueueTimeoutMs }),
+          },
           input,
         ),
     }),

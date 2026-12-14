@@ -44,10 +44,11 @@ export interface RecordedCommitStatus {
 
 /**
  * 가짜 GitHub: 정해 둔 값을 돌려주고 호출을 기록한다.
- * - 바뀐 파일: 생성자 또는 setChangedFiles(). listChangedFiles 호출은 calls에 기록
+ * - 바뀐 파일: 생성자 또는 setChangedFiles(). setChangedFilesFor()로 정한 PR은 그 목록(가짜 모드 데모).
+ *   listChangedFiles 호출은 calls에 기록
  * - head SHA: setHead()로 PR마다 정한다. 정하지 않은 PR은 조회가 실패한다(→ 워커는 그대로 진행).
  *   failHeadWith()로 모든 조회를 실패시킬 수 있다. 호출은 headCalls에 기록
- * - diff: 바뀐 파일 목록으로 만든 가짜 diff
+ * - diff: 바뀐 파일 목록(PR별 목록이 있으면 그것)으로 만든 가짜 diff
  * - 소스: setSourceDir()로 정한 디렉터리를 destDir에 복사. 정하지 않으면 빈 destDir만 만든다
  * - 커밋 상태: commitStatuses에 기록
  */
@@ -57,6 +58,7 @@ export class FakeGithubClient implements GithubClient {
   readonly downloads: { repo: string; sha: string; destDir: string }[] = [];
   readonly commitStatuses: RecordedCommitStatus[] = [];
   private changedFiles: string[];
+  private readonly changedFilesByPr = new Map<string, string[]>();
   private readonly heads = new Map<string, string>();
   private headFailure: Error | null = null;
   private sourceDir: string | null = null;
@@ -67,6 +69,11 @@ export class FakeGithubClient implements GithubClient {
 
   setChangedFiles(changedFiles: readonly string[]): void {
     this.changedFiles = [...changedFiles];
+  }
+
+  /** 이 PR만 바뀐 파일을 따로 정한다. 정하지 않은 PR은 setChangedFiles()의 목록 */
+  setChangedFilesFor(repo: string, prNumber: number, changedFiles: readonly string[]): void {
+    this.changedFilesByPr.set(prKey(repo, prNumber), [...changedFiles]);
   }
 
   setHead(repo: string, prNumber: number, sha: string): void {
@@ -91,9 +98,9 @@ export class FakeGithubClient implements GithubClient {
     return Promise.resolve(sha);
   }
 
-  /** 저장소·PR 번호와 상관없이 바뀐 파일 목록으로 만든다 */
-  getPullRequestDiff(): Promise<string> {
-    const diff = this.changedFiles
+  /** 바뀐 파일 목록(PR별 목록이 있으면 그것)으로 만든다 */
+  getPullRequestDiff(repo: string, prNumber: number): Promise<string> {
+    const diff = this.changedFilesOf(repo, prNumber)
       .map((file) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+new\n`)
       .join("");
     return Promise.resolve(diff);
@@ -115,7 +122,11 @@ export class FakeGithubClient implements GithubClient {
 
   listChangedFiles(pr: PullRequestRef): Promise<string[]> {
     this.calls.push({ ...pr });
-    return Promise.resolve([...this.changedFiles]);
+    return Promise.resolve([...this.changedFilesOf(pr.repo, pr.prNumber)]);
+  }
+
+  private changedFilesOf(repo: string, prNumber: number): readonly string[] {
+    return this.changedFilesByPr.get(prKey(repo, prNumber)) ?? this.changedFiles;
   }
 }
 

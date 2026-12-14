@@ -62,9 +62,15 @@ const classification: ClassificationStageDeps = {
   limits: { diffMaxBytes: config.llm.diffMaxBytes, dailyCallLimit: config.llm.dailyCallLimit },
   retry,
 };
+function fakeGithub(): FakeGithubClient {
+  const fake = new FakeGithubClient();
+  // 가짜 모드 데모(npm run demo): PR마다 다른 바뀐 파일(정상·문서만·테스트 실패)
+  for (const { repo, prNumber, files } of config.fakeChangedFiles.values()) fake.setChangedFilesFor(repo, prNumber, files);
+  return fake;
+}
 const github: GithubClient =
   config.github === null
-    ? new FakeGithubClient()
+    ? fakeGithub()
     : new HttpGithubClient({ token: config.github.token, tarballLimits: config.github.tarballLimits });
 const testRunner = new NodeTestRunner({ repoDir: SAMPLE_REPO_DIR, timeoutMs: config.testRunTimeoutMs });
 const failureHandling: FailureHandlingDeps = {

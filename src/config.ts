@@ -33,6 +33,8 @@ export interface Config {
   webhookBodyLimit: string;
   /** 처리를 허용할 GitHub 계정(소문자). sender와 PR 작성자가 둘 다 들어 있어야 한다 */
   allowedGithubLogins: ReadonlySet<string>;
+  /** 웹훅 수신 때 큐 등록을 기다리는 상한(ms) [임시]. 넘으면 로그만 남기고 202, 작업은 대기로 남는다 */
+  enqueueTimeoutMs: number;
 }
 
 /** "me, Other" → {"me", "other"}. GitHub 로그인은 대소문자를 구분하지 않으므로 소문자로 맞춘다. */
@@ -53,6 +55,7 @@ export function loadConfig(): Config {
     webhookSecret: required("GITHUB_WEBHOOK_SECRET"),
     webhookBodyLimit: optional("WEBHOOK_BODY_LIMIT", "1mb"),
     allowedGithubLogins: parseAllowedLogins(optional("ALLOWED_GITHUB_LOGINS", "")),
+    enqueueTimeoutMs: positiveInt("ENQUEUE_TIMEOUT_MS", 2_000),
   };
 }
 
@@ -161,6 +164,34 @@ export function loadLlmConfig(pipelineMode: PipelineMode): LlmConfig {
   };
 }
 
+/**
+ * 가짜 GitHub의 PR별 바뀐 파일 (가짜 모드 데모용, npm run demo가 넘긴다).
+ * 형식: {"owner/repo#1": ["src/math.ts"], ...} JSON. 비어 있으면 빈 맵(모든 PR이 가짜 기본값)
+ */
+export function parseFakeChangedFiles(raw: string): ReadonlyMap<string, { repo: string; prNumber: number; files: string[] }> {
+  const result = new Map<string, { repo: string; prNumber: number; files: string[] }>();
+  if (raw.trim() === "") return result;
+  const fail = (reason: string): never => {
+    throw new Error(`환경 변수 FAKE_GITHUB_CHANGED_FILES 형식 오류: ${reason}`);
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return fail("JSON이 아님");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return fail("객체가 아님");
+  for (const [key, files] of Object.entries(parsed)) {
+    const match = /^(.+)#(\d+)$/.exec(key);
+    if (match?.[1] === undefined || match[2] === undefined) return fail(`키는 "저장소#PR번호": ${key}`);
+    if (!Array.isArray(files) || !files.every((file): file is string => typeof file === "string")) {
+      return fail(`${key}의 값은 문자열 배열이어야 함`);
+    }
+    result.set(key, { repo: match[1], prNumber: Number(match[2]), files });
+  }
+  return result;
+}
+
 export interface WorkerConfig extends ReconcileConfig {
   /** 테스트 실행 제한 시간(ms) [임시]. 넘으면 테스트 프로세스를 종료하고 시간 초과로 기록한다 (spec 5절) */
   testRunTimeoutMs: number;
@@ -170,6 +201,8 @@ export interface WorkerConfig extends ReconcileConfig {
   llm: LlmConfig;
   /** 실제 모드일 때만 있다 */
   slack: SlackConfig | null;
+  /** 가짜 모드에서만 쓴다: 가짜 GitHub의 PR별 바뀐 파일 (FAKE_GITHUB_CHANGED_FILES) */
+  fakeChangedFiles: ReturnType<typeof parseFakeChangedFiles>;
 }
 
 /** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub·LLM·Slack 설정만 읽는다. */
@@ -182,6 +215,7 @@ export function loadWorkerConfig(): WorkerConfig {
     github: pipelineMode === "real" ? loadGithubConfig() : null,
     llm: loadLlmConfig(pipelineMode),
     slack: pipelineMode === "real" ? loadSlackConfig() : null,
+    fakeChangedFiles: parseFakeChangedFiles(pipelineMode === "fake" ? optional("FAKE_GITHUB_CHANGED_FILES", "") : ""),
   };
 }
 
