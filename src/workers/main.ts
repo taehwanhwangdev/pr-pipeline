@@ -4,11 +4,11 @@ import { loadWorkerConfig } from "../config.js";
 import { createPool } from "../db.js";
 import { FakeGithubClient, type GithubClient } from "../github.js";
 import { HttpGithubClient } from "../github-http.js";
-import { FakeLlmClient, type LlmClient } from "../llm.js";
+import { FAKE_DEEP_LLM_MODEL, FakeLlmClient, type LlmClient } from "../llm.js";
 import { OpenAiLlmClient } from "../llm-openai.js";
 import type { ClassificationStageDeps } from "../services/classification-stage.js";
 import { FakeClassifier } from "../services/classifier.js";
-import { PendingDeepAnalyzer } from "../services/deep-analyzer.js";
+import { FAKE_DEEP_ANALYSIS_TEXT, LlmDeepAnalyzer } from "../services/deep-analyzer.js";
 import { DEFAULT_RETRY_DELAYS } from "../services/llm-retry.js";
 import { reconcileOnce } from "../services/reconcile.js";
 import { processRunThroughTests } from "../services/run-pipeline.js";
@@ -16,7 +16,7 @@ import { NodeTestRunner } from "../test-runner.js";
 import { startReconcileLoop } from "./reconcile-loop.js";
 import { createRunWorker } from "./run-worker.js";
 
-// npm run worker. GitHub·LLM은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜). 고성능 분석은 U7 전까지 빈 결과.
+// npm run worker. GitHub·LLM(경량·고성능)은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜).
 // 테스트는 샘플 저장소에서 실제로 실행한다(PR 소스 받기 downloadSource는 아직 연결하지 않음).
 // src/workers/와 dist/workers/ 둘 다 두 단계 위가 저장소 루트다.
 const SAMPLE_REPO_DIR = fileURLToPath(new URL("../../test/fixtures/sample-repo/", import.meta.url));
@@ -33,11 +33,20 @@ const llm: LlmClient =
         model: config.llm.openai.lightModel,
         timeoutMs: config.llm.openai.timeoutMs,
       });
+const deepLlm: LlmClient =
+  config.llm.openai === null
+    ? new FakeLlmClient(FAKE_DEEP_ANALYSIS_TEXT, FAKE_DEEP_LLM_MODEL)
+    : new OpenAiLlmClient({
+        apiKey: config.llm.openai.apiKey,
+        model: config.llm.openai.deepModel,
+        timeoutMs: config.llm.openai.timeoutMs,
+      });
+const retry = { maxRetries: config.llm.maxRetries, ...DEFAULT_RETRY_DELAYS };
 const classification: ClassificationStageDeps = {
   llm,
-  deepAnalyzer: new PendingDeepAnalyzer(),
+  deepAnalyzer: new LlmDeepAnalyzer({ pool, llm: deepLlm, retry, impactedFilesMax: config.llm.impactedFilesMax }),
   limits: { diffMaxBytes: config.llm.diffMaxBytes, dailyCallLimit: config.llm.dailyCallLimit },
-  retry: { maxRetries: config.llm.maxRetries, ...DEFAULT_RETRY_DELAYS },
+  retry,
 };
 const github: GithubClient =
   config.github === null

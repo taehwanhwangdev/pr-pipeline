@@ -72,3 +72,37 @@ export async function countLlmCallsToday(client: pg.ClientBase | pg.Pool): Promi
   );
   return result.rows[0]?.count ?? 0;
 }
+
+/** 승인 메시지(U9)가 읽는 고성능 분석 결과: 가장 최근 성공한 deep_analyze 시도의 detail */
+export interface StoredDeepAnalysis {
+  riskLevel: "low" | "medium" | "high";
+  summary: string;
+  /** 걸러진 영향 파일 */
+  impactedFiles: string[];
+  reviewPoints: string[];
+  model: string | null;
+  finishedAt: Date | null;
+}
+
+/** 작업의 가장 최근 성공한 고성능 분석 결과. 분석하지 않았으면(또는 전부 실패) null */
+export async function findLatestDeepAnalysis(
+  client: pg.ClientBase | pg.Pool,
+  runId: string,
+): Promise<StoredDeepAnalysis | null> {
+  const result = await client.query<StoredDeepAnalysis>(
+    `SELECT detail->>'riskLevel' AS "riskLevel",
+            detail->>'summary' AS "summary",
+            detail->'impactedFiles' AS "impactedFiles",
+            detail->'reviewPoints' AS "reviewPoints",
+            model,
+            finished_at AS "finishedAt"
+       FROM run_attempts
+      WHERE run_id = $1
+        AND kind = 'deep_analyze'
+        AND result = 'succeeded'
+      ORDER BY id DESC
+      LIMIT 1`,
+    [runId],
+  );
+  return result.rows[0] ?? null;
+}

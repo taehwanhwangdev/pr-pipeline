@@ -122,6 +122,8 @@ export interface OpenAiConfig {
   apiKey: string;
   /** 경량 분류 모델 [임시] */
   lightModel: string;
+  /** 고성능 분석 모델 [임시] */
+  deepModel: string;
   /** LLM 호출 1번의 제한 시간(ms) [임시]. 넘으면 시간 초과(재시도 대상) */
   timeoutMs: number;
 }
@@ -130,6 +132,7 @@ export function loadOpenAiConfig(): OpenAiConfig {
   return {
     apiKey: required("OPENAI_API_KEY"),
     lightModel: optional("OPENAI_LIGHT_MODEL", "gpt-5.4-mini"),
+    deepModel: optional("OPENAI_DEEP_MODEL", "gpt-6.2-sol"),
     timeoutMs: positiveInt("LLM_TIMEOUT_MS", 30_000),
   };
 }
@@ -142,6 +145,8 @@ export interface LlmConfig {
   dailyCallLimit: number;
   /** LLM 재시도 최대 횟수 (첫 호출 제외) */
   maxRetries: number;
+  /** 고성능 분석의 영향 파일 최대 개수 (거른 뒤) */
+  impactedFilesMax: number;
   /** 실제 모드일 때만 있다 */
   openai: OpenAiConfig | null;
 }
@@ -151,6 +156,7 @@ export function loadLlmConfig(pipelineMode: PipelineMode): LlmConfig {
     diffMaxBytes: positiveInt("DIFF_MAX_BYTES", 200 * 1024),
     dailyCallLimit: positiveInt("LLM_DAILY_CALL_LIMIT", 100),
     maxRetries: positiveInt("LLM_MAX_RETRIES", 3),
+    impactedFilesMax: positiveInt("IMPACTED_FILES_MAX", 10),
     openai: pipelineMode === "real" ? loadOpenAiConfig() : null,
   };
 }

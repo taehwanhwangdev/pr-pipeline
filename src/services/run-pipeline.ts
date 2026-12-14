@@ -4,12 +4,13 @@ import { findRunRef, findRunStatus, type FailureReason } from "../repositories/r
 import type { RunStatus } from "../run-status.js";
 import {
   classifyRun,
+  deepAnalysisSkipForDailyLimit,
   nextStatusAfter,
   type ClassificationReport,
   type ClassificationStageDeps,
 } from "./classification-stage.js";
 import type { Classification, Classifier } from "./classifier.js";
-import type { DeepAnalysis } from "./deep-analyzer.js";
+import { DeepAnalysisFailedError, type DeepAnalysis } from "./deep-analyzer.js";
 import { checkPullRequestHead } from "./head-check.js";
 import { failRun, transitionRun } from "./run-status-service.js";
 import { runTestStage, type TestStageDeps, type TestStageResult } from "./test-stage.js";
@@ -18,7 +19,7 @@ import { runTestStage, type TestStageDeps, type TestStageResult } from "./test-s
 // processRun: 대기 → 분류 → (테스트 중 | 고성능 분석 | 승인 대기)
 // processRunThroughTests: processRun이 테스트 중에서 멈추면 테스트 단계(test-stage.ts)까지 이어서 진행
 // processRunThroughTests에 분류 단계 의존성(classification)이 있으면 processRun 대신 U6 분류(규칙 + 경량 모델,
-// classification-stage.ts)로 진행한다. 고성능 분석은 U7, 실패 재실행·원인 분석은 U8 후반에서 이어 붙인다.
+// classification-stage.ts)와 고성능 분석(U7, deep-analyzer.ts)으로 진행한다. 실패 재실행·원인 분석은 U8 후반에서 이어 붙인다.
 
 export interface RunPipelineDeps {
   pool: pg.Pool;
@@ -62,8 +63,10 @@ export async function processRun(deps: RunPipelineDeps, runId: string): Promise<
 /** U6 분류 단계를 거친 결과에 붙는 정보 */
 export interface ClassificationInfo {
   classification: ClassificationReport;
-  /** 고성능 분석 중을 거쳤으면 그 결과(U7 전까지는 빈 결과), 아니면 null */
+  /** 고성능 분석 중을 거쳐 분석했으면 그 결과(영향 파일은 걸러진 것), 아니면 null */
   deepAnalysis: DeepAnalysis | null;
+  /** 고성능 분석 직전 하루 호출 상한에 닿아 분석을 건너뛰었으면 그 표시. 그 밖에는 키가 없다 */
+  deepAnalysisSkipped?: { by: "skip"; skipReason: "daily_limit"; message: string };
 }
 
 export type ClassifiedRunResult = (
@@ -126,8 +129,9 @@ export async function processRunThroughTests(
  * U6 분류 흐름 (spec 4절):
  * 대기 → 분류 중 → 규칙(문서·lock만) → 승인 대기
  *                → 분석 생략(diff 상한·하루 호출 상한) → 테스트 중 → (테스트 단계) → 승인 대기
- *                → 경량 모델 false → 테스트 중 → … / true → 고성능 분석 중 → 테스트 중 → …
+ *                → 경량 모델 false → 테스트 중 → … / true → 고성능 분석 중 → 테스트 중(바뀐 파일 + 영향 파일) → …
  *                → LLM 실패 → 실패(retry_exhausted | llm_non_retryable)
+ * 고성능 분석 중 → 하루 호출 상한 → 분석 없이 테스트 중(바뀐 파일만) / 고성능 분석 실패 → 실패
  * 분류·분석은 트랜잭션 밖에서 한다. 그 사이 밀려났으면 다음 전이가 false가 되고 손 뗀다.
  */
 async function processRunWithClassification(
@@ -166,12 +170,36 @@ async function processRunWithClassification(
   if (next === "awaiting_approval") return { outcome: "advanced", status: next, ...info };
 
   if (next === "analyzing") {
-    // 고성능 분석: 지금은 빈 결과를 돌려주는 임시 구현(U7). 결과는 다음 상태를 고르는 데 쓰지 않는다
-    info.deepAnalysis = await stage.deepAnalyzer.analyze({ runId, ref, changedFiles, diff: diff ?? "" });
+    // 고성능 분석 중으로 가는 길은 경량 모델 true 하나뿐이다
+    if (report.by !== "light_model") throw new Error(`run ${runId}: 경량 모델 판단 없이 고성능 분석 중`);
+    // 고성능 분석 결과는 추천일 뿐이다: 다음 상태를 고르는 데 쓰지 않고, 걸러진 영향 파일만 테스트 선정에 더한다
+    const skipped = await deepAnalysisSkipForDailyLimit({ ...stage, pool: deps.pool, log: deps.log }, runId);
+    if (skipped !== null) {
+      info.deepAnalysisSkipped = skipped;
+    } else {
+      try {
+        info.deepAnalysis = await stage.deepAnalyzer.analyze({
+          runId,
+          ref,
+          changedFiles,
+          diff: diff ?? "",
+          lightReason: report.reason,
+        });
+      } catch (err) {
+        if (!(err instanceof DeepAnalysisFailedError)) throw err;
+        deps.log(`run ${runId}: ${err.message}`);
+        if (!(await failRun(deps.pool, runId, "analyzing", err.reason))) {
+          deps.log(`run ${runId}: 고성능 분석 중에 상태가 바뀌어서(밀려남 등) 실패 처리 안 함`);
+          return { outcome: "abandoned", at: "analyzing", ...info };
+        }
+        return { outcome: "failed", reason: err.reason, ...info };
+      }
+    }
     if (!(await transitionRun(deps.pool, runId, "analyzing", "testing"))) {
       deps.log(`run ${runId}: 고성능 분석 중에 상태가 바뀌어서(밀려남 등) 손 뗌`);
       return { outcome: "abandoned", at: "analyzing", ...info };
     }
   }
-  return { ...(await runTestStage(deps, runId)), stage: "test", ...info };
+  const impactedFiles = info.deepAnalysis?.impactedFiles ?? [];
+  return { ...(await runTestStage(deps, runId, { impactedFiles })), stage: "test", ...info };
 }

@@ -80,6 +80,8 @@ export class LlmError extends Error {
 }
 
 export const FAKE_LLM_MODEL = "fake-light";
+/** 가짜 고성능 모델 이름 (시도 기록 model 칸) */
+export const FAKE_DEEP_LLM_MODEL = "fake-deep";
 
 /** 가짜 응답 한 번: 텍스트(모델 출력) 또는 던질 오류 */
 export type FakeLlmStep = { text: string; inputTokens?: number; outputTokens?: number } | LlmError;
@@ -87,14 +89,16 @@ export type FakeLlmStep = { text: string; inputTokens?: number; outputTokens?: n
 /**
  * 가짜 LLM: script()로 정해 둔 응답을 차례로 돌려주고, 다 쓰면 기본 응답을 돌려준다.
  * 기본 응답: { needsDeepAnalysis: false, reason: "가짜 분류" } (= 가짜 분류기와 같은 "고성능 분석 불필요").
- * 요청은 calls에 기록한다.
+ * 요청은 calls에 기록한다. 고성능 모델 흉내는 기본 응답과 모델 이름을 바꿔서 만든다.
  */
 export class FakeLlmClient implements LlmClient {
-  readonly model = FAKE_LLM_MODEL;
   readonly calls: LlmRequest[] = [];
   private readonly steps: FakeLlmStep[] = [];
 
-  constructor(private readonly defaultText: string = JSON.stringify({ needsDeepAnalysis: false, reason: "가짜 분류" })) {}
+  constructor(
+    private readonly defaultText: string = JSON.stringify({ needsDeepAnalysis: false, reason: "가짜 분류" }),
+    readonly model: string = FAKE_LLM_MODEL,
+  ) {}
 
   script(...steps: FakeLlmStep[]): this {
     this.steps.push(...steps);

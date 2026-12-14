@@ -174,6 +174,30 @@ async function skip(
   return { report: { by: "skip", skipReason, message }, changedFiles, diff };
 }
 
+/**
+ * 고성능 분석 직전의 하루 호출 수 상한 확인 (spec 4절: 상한에 닿으면 실패시키지 않고 분석 생략과 같은 방식).
+ * 경량 분류가 오늘의 마지막 호출이었으면 고성능 분석을 건너뛰고 바뀐 파일의 테스트만 실행한다.
+ * 닿았으면 rule_classify 1줄(stage: deep_analyze)을 남기고 표시용 메시지를 돌려준다. 아니면 null
+ */
+export async function deepAnalysisSkipForDailyLimit(
+  deps: Pick<ClassifyRunDeps, "pool" | "limits" | "log">,
+  runId: string,
+): Promise<{ by: "skip"; skipReason: "daily_limit"; message: string } | null> {
+  const callsToday = await countLlmCallsToday(deps.pool);
+  if (callsToday < deps.limits.dailyCallLimit) return null;
+  const skipReason = "daily_limit";
+  const message = SKIP_MESSAGES[skipReason];
+  await recordRuleAttempt(deps.pool, runId, "skipped", {
+    stage: "deep_analyze",
+    skipReason,
+    message,
+    callsToday,
+    limit: deps.limits.dailyCallLimit,
+  });
+  deps.log(`run ${runId}: 고성능 분석 전 ${message} → 바뀐 파일의 테스트만 실행`);
+  return { by: "skip", skipReason, message };
+}
+
 /** 규칙·상한으로 끝난 판단 1줄 (kind = rule_classify). LLM 호출이 아니므로 하루 호출 수에 세지 않는다 */
 async function recordRuleAttempt(pool: pg.Pool, runId: string, result: string, detail: unknown): Promise<void> {
   const now = new Date();
