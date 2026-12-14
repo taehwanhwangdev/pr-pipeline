@@ -11,6 +11,9 @@
     "requeue": "npm run build && node --env-file-if-exists=.env dist/cli/requeue.js",
     "github:check": "npm run build && node --env-file-if-exists=.env dist/cli/github-check.js",
     "llm:check": "npm run build && node --env-file-if-exists=.env dist/cli/llm-check.js",
+    "slack:check": "npm run build && node --env-file-if-exists=.env dist/cli/slack-check.js",
+    "approve": "npm run build && node --env-file-if-exists=.env dist/cli/decide.js approve",
+    "reject": "npm run build && node --env-file-if-exists=.env dist/cli/decide.js reject",
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate:create": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate create -j sql",
@@ -30,6 +33,7 @@
   },
   "homepage": "https://github.com/taehwanhwangdev/pr-pipeline#readme",
   "dependencies": {
+    "@slack/bolt": "^5.2.0",
     "bullmq": "^6.7.13",
     "express": "^5.3.0",
     "ioredis": "^6.1.1",

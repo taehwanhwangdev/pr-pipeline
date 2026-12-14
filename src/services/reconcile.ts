@@ -13,6 +13,8 @@ export interface ReconcileDeps {
   pool: pg.Pool;
   queue: RunQueue;
   log: (message: string, error?: unknown) => void;
+  /** 멈춘 작업을 실패로 바꾼 뒤(커밋 뒤) 부른다. U9: 커밋 상태 error. 던지지 않아야 한다 */
+  onRunFailed?: (runId: string) => Promise<void>;
 }
 
 export interface ReconcileOptions {
@@ -44,6 +46,7 @@ export async function reconcileOnce(deps: ReconcileDeps, options: ReconcileOptio
     if (await failRun(deps.pool, run.id, run.status, "timeout")) {
       deps.log(`run ${run.id}: ${run.status} 상태로 멈춰서 실패 처리 (사유: 시간 초과)`);
       result.failed.push(run.id);
+      if (deps.onRunFailed !== undefined) await deps.onRunFailed(run.id);
     } else {
       result.skipped.push(run.id);
     }

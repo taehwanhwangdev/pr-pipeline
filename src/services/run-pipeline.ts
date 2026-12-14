@@ -96,6 +96,11 @@ export interface WorkerPipelineDeps extends RunPipelineDeps, TestStageDeps {
    * 없으면 이전처럼 processRun(classifier)으로 분류한다.
    */
   classification?: ClassificationStageDeps;
+  /**
+   * 대기 → 분류 중 전이가 성공한 직후(작업 시작) 부른다. U9: 커밋 상태 pending "분석 중".
+   * 던지지 않아야 한다(표시 실패는 상태에 영향 없음). 분류 단계 경로(classification)에서만 부른다.
+   */
+  onStarted?: (runId: string) => Promise<void>;
 }
 
 /**
@@ -143,6 +148,7 @@ async function processRunWithClassification(
     deps.log(`run ${runId}: 대기 상태가 아니어서 손 뗌 (처리 중이거나 끝났거나 없는 작업)`);
     return { outcome: "skipped" };
   }
+  if (deps.onStarted !== undefined) await deps.onStarted(runId);
   const ref = await findRunRef(deps.pool, runId);
   // 방금 전이한 작업이다. 줄은 지우지 않으므로 없을 수 없다
   if (ref === null) throw new Error(`run ${runId}: 분류 중인데 작업이 없음`);

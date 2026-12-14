@@ -124,3 +124,49 @@ export async function findTestFollowUp(client: pg.ClientBase | pg.Pool, runId: s
   );
   return result.rows[0]?.followUp ?? null;
 }
+
+/** 승인 메시지(U9)가 읽는 테스트 결과: 가장 최근 test_run 1줄과 그 뒤의 test_rerun 1줄 */
+export interface StoredTestRun {
+  result: string;
+  /** TestRunAttemptDetail (services/test-stage.ts). 읽는 쪽이 모양을 확인한다 */
+  detail: unknown;
+  /** 실패한 테스트 재실행 결과. 재실행하지 않았으면 null */
+  rerunResult: string | null;
+}
+
+export async function findLatestTestRun(client: pg.ClientBase | pg.Pool, runId: string): Promise<StoredTestRun | null> {
+  const result = await client.query<StoredTestRun>(
+    `SELECT t.result,
+            t.detail,
+            (SELECT r.result
+               FROM run_attempts r
+              WHERE r.run_id = t.run_id
+                AND r.kind = 'test_rerun'
+                AND r.id > t.id
+              ORDER BY r.id DESC
+              LIMIT 1) AS "rerunResult"
+       FROM run_attempts t
+      WHERE t.run_id = $1
+        AND t.kind = 'test_run'
+      ORDER BY t.id DESC
+      LIMIT 1`,
+    [runId],
+  );
+  return result.rows[0] ?? null;
+}
+
+/** 승인 메시지(U9)가 읽는 규칙 판단(rule_classify) 줄: 문서만 변경·분석 생략·원인 분석 생략 표시 (오래된 순) */
+export async function findRuleDecisions(
+  client: pg.ClientBase | pg.Pool,
+  runId: string,
+): Promise<{ result: string; detail: unknown }[]> {
+  const result = await client.query<{ result: string; detail: unknown }>(
+    `SELECT result, detail
+       FROM run_attempts
+      WHERE run_id = $1
+        AND kind = 'rule_classify'
+      ORDER BY id`,
+    [runId],
+  );
+  return result.rows;
+}

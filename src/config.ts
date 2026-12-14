@@ -168,9 +168,11 @@ export interface WorkerConfig extends ReconcileConfig {
   /** 실제 모드일 때만 있다 */
   github: GithubConfig | null;
   llm: LlmConfig;
+  /** 실제 모드일 때만 있다 */
+  slack: SlackConfig | null;
 }
 
-/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub·LLM 설정만 읽는다. */
+/** 워커는 웹훅 비밀 값이 필요 없다. DB·Redis와 워커 단계·재조정 작업·GitHub·LLM·Slack 설정만 읽는다. */
 export function loadWorkerConfig(): WorkerConfig {
   const pipelineMode = loadPipelineMode();
   return {
@@ -179,5 +181,53 @@ export function loadWorkerConfig(): WorkerConfig {
     pipelineMode,
     github: pipelineMode === "real" ? loadGithubConfig() : null,
     llm: loadLlmConfig(pipelineMode),
+    slack: pipelineMode === "real" ? loadSlackConfig() : null,
+  };
+}
+
+/** "U1, U2" → {"U1", "U2"}. Slack 사용자 ID는 대문자라 대소문자를 그대로 둔다 */
+export function parseSlackUserIds(raw: string): ReadonlySet<string> {
+  return new Set(
+    raw
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id !== ""),
+  );
+}
+
+/** Slack 승인 (spec 6절). 토큰 값은 로그·오류 메시지·출력에 쓰지 않는다 */
+export interface SlackConfig {
+  /** Socket Mode 연결용 앱 전용 토큰(xapp-) */
+  appToken: string;
+  /** 메시지 전송용 봇 토큰(xoxb-) */
+  botToken: string;
+  /** 승인 요청을 보낼 채널 ID */
+  approvalChannelId: string;
+  /** 버튼을 누를 수 있는 Slack 사용자 ID. 비우면 아무도 승인·거절할 수 없다 */
+  allowedUserIds: ReadonlySet<string>;
+}
+
+export function loadSlackConfig(): SlackConfig {
+  return {
+    appToken: required("SLACK_APP_TOKEN"),
+    botToken: required("SLACK_BOT_TOKEN"),
+    approvalChannelId: required("SLACK_APPROVAL_CHANNEL_ID"),
+    allowedUserIds: parseSlackUserIds(optional("SLACK_ALLOWED_USER_IDS", "")),
+  };
+}
+
+/** 터미널 승인(npm run approve·reject) 설정: DB + 커밋 상태용 GitHub(실제 모드일 때만) */
+export interface ApprovalCliConfig {
+  databaseUrl: string;
+  pipelineMode: PipelineMode;
+  github: GithubConfig | null;
+}
+
+export function loadApprovalCliConfig(): ApprovalCliConfig {
+  const pipelineMode = loadPipelineMode();
+  return {
+    databaseUrl: required("DATABASE_URL"),
+    pipelineMode,
+    github: pipelineMode === "real" ? loadGithubConfig() : null,
   };
 }

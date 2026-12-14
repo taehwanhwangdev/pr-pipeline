@@ -2,6 +2,7 @@ import type pg from "pg";
 import { withTransaction } from "../db.js";
 import {
   incrementReanalysisCount,
+  setApprovalDecision,
   setFailureReason,
   transitionStatus,
   type FailureReason,
@@ -40,6 +41,27 @@ export async function failRun(
   return withTransaction(pool, async (client) => {
     if (!(await transitionStatus(client, runId, expectedFrom, "failed"))) return false;
     await setFailureReason(client, runId, reason);
+    return true;
+  });
+}
+
+export type ApprovalDecision = "approved" | "rejected";
+
+/**
+ * 승인 대기 → 승인됨/거절됨 + 결정한 사람·시각 기록을 한 트랜잭션으로 (spec 2절·6절).
+ * transitionRun과 같은 잠금 → 확인 → 변경(transitionStatus)이고, true일 때만 결정자를 쓴다.
+ * 승인 대기가 아니면(밀려남·이미 처리됨) 아무것도 바꾸지 않고 false.
+ */
+export async function decideRun(
+  pool: pg.Pool,
+  runId: string,
+  decision: ApprovalDecision,
+  decidedBy: string,
+): Promise<boolean> {
+  assertAllowedTransition("awaiting_approval", decision);
+  return withTransaction(pool, async (client) => {
+    if (!(await transitionStatus(client, runId, "awaiting_approval", decision))) return false;
+    await setApprovalDecision(client, runId, decidedBy);
     return true;
   });
 }

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { FakeApprovalNotifier, type ApprovalNotifier } from "../approval-notifier.js";
 import { BullRunQueue } from "../bullmq-queue.js";
 import { loadWorkerConfig } from "../config.js";
 import { createPool } from "../db.js";
@@ -14,12 +15,19 @@ import type { FailureHandlingDeps } from "../services/test-stage.js";
 import { downloadedSourceWorkspace } from "../services/test-workspace.js";
 import { DEFAULT_RETRY_DELAYS } from "../services/llm-retry.js";
 import { reconcileOnce } from "../services/reconcile.js";
-import { processRunThroughTests } from "../services/run-pipeline.js";
+import {
+  decideApproval,
+  failedDescription,
+  processRunWithApproval,
+  reportCommitStatus,
+} from "../services/approval-service.js";
+import { createSlackApp, registerApprovalButtons, SlackApprovalNotifier } from "../slack-app.js";
 import { NodeTestRunner } from "../test-runner.js";
 import { startReconcileLoop } from "./reconcile-loop.js";
 import { createRunWorker } from "./run-worker.js";
 
-// npm run worker. GitHub·LLM(경량·고성능)은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜).
+// npm run worker. GitHub·LLM(경량·고성능)·Slack은 PIPELINE_MODE=real일 때만 실제 API(기본은 가짜).
+// 승인: 실제 모드는 이 프로세스가 Slack Socket Mode로 버튼을 받는다. 가짜 모드는 터미널(npm run approve·reject).
 // 테스트: 가짜 모드는 샘플 저장소에서, 실제 모드는 작업마다 downloadSource(head SHA)로 받은 임시 폴더에서 실행한다.
 // src/workers/와 dist/workers/ 둘 다 두 단계 위가 저장소 루트다.
 const SAMPLE_REPO_DIR = fileURLToPath(new URL("../../test/fixtures/sample-repo/", import.meta.url));
@@ -74,14 +82,38 @@ const workspace =
     ? downloadedSourceWorkspace({ github, timeoutMs: config.testRunTimeoutMs, log })
     : undefined;
 
+// 승인 요청 (spec 6절). 실제 모드: Slack 채널 + 버튼 처리기. 가짜 모드: 로그에 터미널 승인 명령 안내
+const slackApp = config.slack === null ? null : createSlackApp(config.slack);
+const notifier: ApprovalNotifier =
+  slackApp === null || config.slack === null
+    ? new FakeApprovalNotifier(log)
+    : new SlackApprovalNotifier(slackApp, config.slack.approvalChannelId);
+if (slackApp !== null && config.slack !== null) {
+  const allowedSlackUserIds = config.slack.allowedUserIds;
+  registerApprovalButtons(slackApp, (request) => decideApproval({ pool, github, log, allowedSlackUserIds }, request), log);
+  await slackApp.start();
+  log(`Slack Socket Mode 연결됨 (허용 사용자 ${String(allowedSlackUserIds.size)}명)`);
+}
+
 // 재조정 작업의 재등록과, head 확인에서 새로 만든 작업의 등록에 쓴다
 const queue = new BullRunQueue({ redisUrl: config.redisUrl });
 
 const worker = createRunWorker({
   redisUrl: config.redisUrl,
   process: (runId) =>
-    processRunThroughTests(
-      { pool, classifier, classification, github, testRunner, failureHandling, ...(workspace === undefined ? {} : { workspace }), queue, log },
+    processRunWithApproval(
+      {
+        pool,
+        classifier,
+        classification,
+        github,
+        testRunner,
+        failureHandling,
+        ...(workspace === undefined ? {} : { workspace }),
+        queue,
+        notifier,
+        log,
+      },
       runId,
     ),
   log,
@@ -91,7 +123,14 @@ const reconcileLoop = startReconcileLoop({
   intervalMs: config.reconcileIntervalMs,
   runOnce: () =>
     reconcileOnce(
-      { pool, queue, log },
+      {
+        pool,
+        queue,
+        log,
+        onRunFailed: async (runId) => {
+          await reportCommitStatus({ pool, github, log }, runId, "error", failedDescription("timeout"));
+        },
+      },
       { stuckRunTimeoutMs: config.stuckRunTimeoutMs, queuedAgeMs: config.reconcileQueuedAgeMs },
     ),
   log,
@@ -102,6 +141,7 @@ async function shutdown(signal: string): Promise<void> {
   log(`${signal}: 처리 중인 작업이 끝나면 종료`);
   await reconcileLoop.stop();
   await worker.close();
+  if (slackApp !== null) await slackApp.stop();
   await queue.close();
   await pool.end();
 }

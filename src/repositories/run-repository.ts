@@ -123,3 +123,16 @@ export async function setFailureReason(
 ): Promise<void> {
   await client.query(`UPDATE pipeline_runs SET failure_reason = $2 WHERE id = $1`, [runId, reason]);
 }
+
+/**
+ * 승인·거절한 사람과 시각을 기록한다 (spec 2절 approved_by·approved_at, 6절).
+ * 거절도 같은 칸에 남긴다(결정한 사람·시각). 승인 대기 → 승인됨/거절됨 전이와 같은 트랜잭션 안에서,
+ * transitionStatus가 true를 돌려준 뒤에만 부른다(줄이 이미 잠겨 있고 상태도 확인됐다).
+ * 시각은 DB now()(트랜잭션 시작 시각, 전이의 status_changed_at과 같다).
+ */
+export async function setApprovalDecision(client: pg.ClientBase, runId: string, decidedBy: string): Promise<void> {
+  await client.query(`UPDATE pipeline_runs SET approved_by = $2, approved_at = now() WHERE id = $1`, [
+    runId,
+    decidedBy,
+  ]);
+}
