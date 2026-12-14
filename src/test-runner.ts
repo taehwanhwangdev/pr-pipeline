@@ -1,9 +1,13 @@
 import { spawn } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // 테스트 실행 (spec 5절): 저장소 폴더에서 Node 내장 테스트 러너(node --test)를 하위 프로세스로 실행한다.
-// 지금은 샘플 저장소(test/fixtures/sample-repo) 고정. PR head SHA 체크아웃은 U5.
+// 폴더는 부르는 쪽이 정한다: 가짜 모드는 샘플 저장소(test/fixtures/sample-repo), 실제 모드는 작업마다
+// downloadSource로 받은 임시 폴더(services/test-workspace.ts).
 //
 // 안전 장치
 // - 셸을 거치지 않는다: spawn(실행 파일, 인자 배열). 파일 이름이 셸에 해석되지 않는다
@@ -27,6 +31,11 @@ export interface TestRunOutcome {
   startedAt: Date;
   finishedAt: Date;
   durationMs: number;
+  /**
+   * 실패한 테스트가 든 파일(저장소 폴더 기준 상대 경로, 정렬). 실패 시 재실행 대상(spec 5절).
+   * 알아내지 못했으면(시간 초과로 종료 등) 빈 배열. 가짜 러너는 생략할 수 있다
+   */
+  failedTestFiles?: string[];
 }
 
 export interface TestRunner {
@@ -53,6 +62,11 @@ export const DEFAULT_OUTPUT_TAIL_CHARS = 4000;
 export const ALL_TESTS_PATTERN = "**/*.test.ts";
 
 const GLOB_CHARS = /[*?[\]{}!]/;
+
+/** 실패한 파일을 모으는 reporter. src(vitest)에서는 .ts를 node가 타입만 지우고 불러오고, dist에서는 .js */
+const FAILED_FILES_REPORTER = fileURLToPath(
+  new URL(import.meta.url.endsWith(".ts") ? "./failed-files-reporter.ts" : "./failed-files-reporter.js", import.meta.url),
+);
 
 export interface NodeTestRunnerOptions {
   /** 테스트를 실행할 저장소 폴더 (절대 경로 권장) */
@@ -88,7 +102,41 @@ export class NodeTestRunner implements TestRunner {
       // 빈 목록이면 node --test가 기본 패턴으로 전체를 돌린다. 의도와 다르므로 막는다
       throw new Error("실행할 테스트 파일이 없습니다 (전체 실행은 mode: all)");
     }
-    return this.spawnNodeTest(["--test", "--test-reporter=spec", ...fileArgs]);
+    // reporter 출력 파일은 저장소 폴더 밖 임시 폴더에 둔다(테스트 대상 파일과 섞이지 않게)
+    const reportDir = await mkdtemp(path.join(tmpdir(), "pr-pipeline-report-"));
+    const reportFile = path.join(reportDir, "failed-files.txt");
+    try {
+      const outcome = await this.spawnNodeTest([
+        "--test",
+        "--test-reporter=spec",
+        "--test-reporter-destination=stdout",
+        `--test-reporter=${FAILED_FILES_REPORTER}`,
+        `--test-reporter-destination=${reportFile}`,
+        ...fileArgs,
+      ]);
+      outcome.failedTestFiles = outcome.result === "failed" ? await this.readFailedFiles(reportFile) : [];
+      return outcome;
+    } finally {
+      await rm(reportDir, { recursive: true, force: true });
+    }
+  }
+
+  /** reporter가 낸 절대 경로 → 저장소 폴더 안 상대 경로. 밖이거나 읽을 수 없으면 뺀다 */
+  private async readFailedFiles(reportFile: string): Promise<string[]> {
+    let text: string;
+    try {
+      text = await readFile(reportFile, "utf8");
+    } catch {
+      return [];
+    }
+    const files = new Set<string>();
+    for (const line of text.split("\n")) {
+      if (line === "") continue;
+      const absolute = line.startsWith("file:") ? fileURLToPath(line) : line;
+      if (!isInside(this.repoDir, absolute)) continue;
+      files.add(path.relative(this.repoDir, absolute).split(path.sep).join("/"));
+    }
+    return [...files].sort();
   }
 
   /** 저장소 폴더 안의 절대 경로로 바꾼다. 밖을 가리키면 UnsafeTestPathError */

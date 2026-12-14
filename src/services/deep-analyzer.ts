@@ -1,9 +1,9 @@
 import path from "node:path";
 import type pg from "pg";
 import type { PullRequestRef } from "../github.js";
-import { LlmError, type LlmClient, type LlmJsonSchema, type LlmRequest, type LlmResponse } from "../llm.js";
-import { insertRunAttempt } from "../repositories/attempt-repository.js";
-import { withLlmRetry, type RetryFailureReason, type RetryPolicy, type RetryTiming } from "./llm-retry.js";
+import { LlmError, type LlmClient, type LlmJsonSchema, type LlmRequest } from "../llm.js";
+import { callLlmRecorded } from "./llm-attempt.js";
+import type { RetryFailureReason, RetryPolicy, RetryTiming } from "./llm-retry.js";
 
 // 고성능 분석 (spec 4절): diff + 바뀐 파일 + 경량 모델의 reason → { riskLevel, summary, impactedFiles[], reviewPoints[] }.
 // LLM 출력은 추천일 뿐이다. impactedFiles는 그대로 믿지 않고 filterImpactedFiles로 거른 뒤
@@ -247,79 +247,23 @@ export class LlmDeepAnalyzer implements DeepAnalyzer {
   constructor(private readonly options: LlmDeepAnalyzerOptions) {}
 
   async analyze(input: DeepAnalysisInput): Promise<DeepAnalysis> {
-    const { pool, llm } = this.options;
     const max = this.options.impactedFilesMax ?? DEFAULT_IMPACTED_FILES_MAX;
-    const request = buildDeepAnalysisRequest(input.changedFiles, input.diff, input.lightReason);
-
-    const outcome = await withLlmRetry(
-      async (attemptNumber) => {
-        const startedAt = new Date();
-        const base = { runId: input.runId, startedAt, attemptNumber };
-        let response: LlmResponse;
-        try {
-          response = await llm.complete(request);
-        } catch (err) {
-          if (err instanceof LlmError) await recordDeepAttempt(pool, { ...base, model: llm.model, error: err });
-          throw err;
-        }
-        const tokens = { inputTokens: response.inputTokens, outputTokens: response.outputTokens };
-        let analysis: DeepAnalysis;
-        let rejected: ImpactedFilesFilterResult["rejected"];
-        try {
-          const raw = parseDeepAnalysis(response.text);
-          const filtered = filterImpactedFiles(raw.impactedFiles, max);
-          analysis = { ...raw, impactedFiles: filtered.kept };
-          rejected = filtered.rejected;
-        } catch (err) {
-          // 호출은 됐으므로 토큰도 기록한다
-          if (err instanceof LlmError) {
-            await recordDeepAttempt(pool, { ...base, model: response.model, tokens, error: err });
-          }
-          throw err;
-        }
-        await recordDeepAttempt(pool, { ...base, model: response.model, tokens, analysis, rejected });
-        return analysis;
+    const outcome = await callLlmRecorded({
+      pool: this.options.pool,
+      runId: input.runId,
+      kind: "deep_analyze",
+      llm: this.options.llm,
+      request: buildDeepAnalysisRequest(input.changedFiles, input.diff, input.lightReason),
+      parse: (text) => {
+        const raw = parseDeepAnalysis(text);
+        const filtered = filterImpactedFiles(raw.impactedFiles, max);
+        return { analysis: { ...raw, impactedFiles: filtered.kept }, rejected: filtered.rejected };
       },
-      this.options.retry,
-      this.options.timing,
-    );
-
+      successDetail: ({ analysis, rejected }) => ({ ...analysis, rejectedImpactedFiles: rejected }),
+      retry: this.options.retry,
+      timing: this.options.timing,
+    });
     if (!outcome.ok) throw new DeepAnalysisFailedError(outcome.reason, outcome.error, outcome.attempts);
-    return outcome.value;
+    return outcome.value.analysis;
   }
-}
-
-/** 고성능 분석 시도 1줄 (kind = deep_analyze). 성공이면 analysis(+ 거른 영향 파일), 실패면 error */
-async function recordDeepAttempt(
-  pool: pg.Pool,
-  attempt: {
-    runId: string;
-    startedAt: Date;
-    attemptNumber: number;
-    model: string;
-    tokens?: { inputTokens: number | null; outputTokens: number | null };
-    analysis?: DeepAnalysis;
-    rejected?: ImpactedFilesFilterResult["rejected"];
-    error?: LlmError;
-  },
-): Promise<void> {
-  const finishedAt = new Date();
-  const { error } = attempt;
-  await insertRunAttempt(pool, {
-    runId: attempt.runId,
-    kind: "deep_analyze",
-    model: attempt.model,
-    startedAt: attempt.startedAt,
-    finishedAt,
-    durationMs: finishedAt.getTime() - attempt.startedAt.getTime(),
-    inputTokens: attempt.tokens?.inputTokens ?? null,
-    outputTokens: attempt.tokens?.outputTokens ?? null,
-    result: error === undefined ? "succeeded" : "failed",
-    errorKind: error?.kind ?? null,
-    // 오류 메시지는 실제 구현이 키를 가린 뒤 만든 것이다
-    detail:
-      error === undefined
-        ? { attempt: attempt.attemptNumber, ...attempt.analysis, rejectedImpactedFiles: attempt.rejected ?? [] }
-        : { attempt: attempt.attemptNumber, status: error.status, code: error.code, message: error.message.slice(0, 300) },
-  });
 }

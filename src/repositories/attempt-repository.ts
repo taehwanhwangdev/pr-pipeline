@@ -106,3 +106,21 @@ export async function findLatestDeepAnalysis(
   );
   return result.rows[0] ?? null;
 }
+
+/**
+ * 승인 메시지(U9)가 읽는 테스트 실패 후속 처리 결과: detail에 followUp이 있는 가장 최근 줄의 followUp.
+ * (test_rerun: 불안정 의심 / root_cause: 원인 분석 + 거절 권고 / rule_classify: 원인 분석 생략)
+ * 테스트가 처음에 통과했거나 후속 처리를 하지 않았으면 null. 값의 모양은 services/test-follow-up.ts의 TestFollowUp
+ */
+export async function findTestFollowUp(client: pg.ClientBase | pg.Pool, runId: string): Promise<unknown> {
+  const result = await client.query<{ followUp: unknown }>(
+    `SELECT detail->'followUp' AS "followUp"
+       FROM run_attempts
+      WHERE run_id = $1
+        AND detail ? 'followUp'
+      ORDER BY id DESC
+      LIMIT 1`,
+    [runId],
+  );
+  return result.rows[0]?.followUp ?? null;
+}

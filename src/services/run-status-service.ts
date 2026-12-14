@@ -1,6 +1,11 @@
 import type pg from "pg";
 import { withTransaction } from "../db.js";
-import { setFailureReason, transitionStatus, type FailureReason } from "../repositories/run-repository.js";
+import {
+  incrementReanalysisCount,
+  setFailureReason,
+  transitionStatus,
+  type FailureReason,
+} from "../repositories/run-repository.js";
 import { assertAllowedTransition, type RunStatus } from "../run-status.js";
 
 /**
@@ -37,4 +42,40 @@ export async function failRun(
     await setFailureReason(client, runId, reason);
     return true;
   });
+}
+
+/** 재분석 상한 (spec 5절: 재분석 1회) */
+export const MAX_REANALYSIS = 1;
+
+/** 재분석 상한이라 트랜잭션을 되돌리기 위한 신호(밖으로 나가지 않는다) */
+class ReanalysisLimitRollback extends Error {}
+
+export type EnterRootCauseResult =
+  /** 테스트 중 → 고성능 분석 중 + 재분석 횟수 +1 */
+  | "entered"
+  /** 재분석 횟수가 이미 상한: 아무것도 바꾸지 않음(테스트 중 그대로) */
+  | "limit_reached"
+  /** 테스트 중이 아님(밀려남 등): 아무것도 바꾸지 않음 */
+  | "abandoned";
+
+/**
+ * 원인 분석에 들어간다: 테스트 중 → 고성능 분석 중 전이와 재분석 횟수 +1을 한 트랜잭션으로 (spec 2절).
+ * 잠금 → 상태 확인 → 변경 뒤, 횟수가 이미 상한이면 롤백해서 전이도 되돌린다.
+ */
+export async function enterRootCauseAnalysis(
+  pool: pg.Pool,
+  runId: string,
+  maxReanalysis: number = MAX_REANALYSIS,
+): Promise<EnterRootCauseResult> {
+  assertAllowedTransition("testing", "analyzing");
+  try {
+    return await withTransaction(pool, async (client) => {
+      if (!(await transitionStatus(client, runId, "testing", "analyzing"))) return "abandoned";
+      if (!(await incrementReanalysisCount(client, runId, maxReanalysis))) throw new ReanalysisLimitRollback();
+      return "entered";
+    });
+  } catch (err) {
+    if (err instanceof ReanalysisLimitRollback) return "limit_reached";
+    throw err;
+  }
 }

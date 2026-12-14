@@ -93,6 +93,22 @@ export async function resetReanalysisCount(client: pg.ClientBase, runId: string)
   await client.query(`UPDATE pipeline_runs SET reanalysis_count = 0 WHERE id = $1`, [runId]);
 }
 
+/**
+ * 원인 분석에 들어갈 때 재분석 횟수 +1 (spec 2절 "테스트 중 → 고성능 분석 중: 재분석 횟수 +1", 5절 상한 1회).
+ * 테스트 중 → 고성능 분석 중 전이(transitionStatus가 true)와 같은 트랜잭션 안에서, 그 뒤에만 부른다
+ * (줄이 이미 잠겨 있고 상태도 확인됐다). 이미 max 이상이면 바꾸지 않고 false: 부르는 쪽이 트랜잭션을 롤백한다.
+ */
+export async function incrementReanalysisCount(client: pg.ClientBase, runId: string, max: number): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE pipeline_runs
+        SET reanalysis_count = reanalysis_count + 1
+      WHERE id = $1
+        AND reanalysis_count < $2`,
+    [runId, max],
+  );
+  return result.rowCount === 1;
+}
+
 /** 실패 사유 (pipeline_runs.failure_reason CHECK와 같은 값) */
 export type FailureReason = "timeout" | "retry_exhausted" | "llm_non_retryable";
 
