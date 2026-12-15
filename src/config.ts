@@ -265,3 +265,28 @@ export function loadApprovalCliConfig(): ApprovalCliConfig {
     github: pipelineMode === "real" ? loadGithubConfig() : null,
   };
 }
+
+/**
+ * 실제 모드(PIPELINE_MODE=real)로 서버·워커를 켤 때 비어 있으면 안 되는 환경 변수 (npm run preflight).
+ * ALLOWED_GITHUB_LOGINS·SLACK_ALLOWED_USER_IDS는 비어도 시작은 되지만 모든 처리·버튼이 막히므로 함께 확인한다.
+ */
+export const REAL_MODE_REQUIRED_ENV = [
+  "DATABASE_URL",
+  "REDIS_URL",
+  "GITHUB_WEBHOOK_SECRET",
+  "ALLOWED_GITHUB_LOGINS",
+  "GITHUB_TOKEN",
+  "OPENAI_API_KEY",
+  "SLACK_APP_TOKEN",
+  "SLACK_BOT_TOKEN",
+  "SLACK_APPROVAL_CHANNEL_ID",
+  "SLACK_ALLOWED_USER_IDS",
+] as const;
+
+/** 비어 있는 환경 변수 이름만 돌려준다. 값은 돌려주지 않는다 */
+export function missingEnv(names: readonly string[]): string[] {
+  return names.filter((name) => {
+    const value = process.env[name];
+    return value === undefined || value.trim() === "";
+  });
+}

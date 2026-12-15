@@ -12,6 +12,7 @@
     "github:check": "npm run build && node --env-file-if-exists=.env dist/cli/github-check.js",
     "llm:check": "npm run build && node --env-file-if-exists=.env dist/cli/llm-check.js",
     "slack:check": "npm run build && node --env-file-if-exists=.env dist/cli/slack-check.js",
+    "preflight": "npm run build && node --env-file-if-exists=.env dist/cli/preflight.js",
     "approve": "npm run build && node --env-file-if-exists=.env dist/cli/decide.js approve",
     "reject": "npm run build && node --env-file-if-exists=.env dist/cli/decide.js reject",
     "demo": "npm run build && node --env-file-if-exists=.env.example --env-file-if-exists=.env dist/cli/demo.js",
@@ -20,7 +21,8 @@
     "migrate:create": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate create -j sql",
     "migrate:up": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate up",
     "migrate:down": "node --env-file-if-exists=.env node_modules/.bin/node-pg-migrate down",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "server": "npm run build && node --env-file-if-exists=.env dist/server.js"
   },
   "repository": {
     "type": "git",
