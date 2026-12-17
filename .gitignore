@@ -8,3 +8,6 @@ coverage/
 *.log
 .claude/settings.local.json
 tmp_*
+
+# 임시 지시문 파일
+tmp_prompt.md
