@@ -4,7 +4,7 @@
 
 - 터널: cloudflared 임시 터널(`cloudflared tunnel --url`). 계정·설정 파일 없이 실행할 때마다 새 주소가 나온다.
 - smee는 쓰지 않는다: 본문을 다시 직렬화해서 서명이 깨질 위험이 있다(smee.io #78, smee-client #454).
-- `gh webhook forward`는 쓰지 않는다: 이 계정에 기능이 열려 있지 않다.
+- `gh webhook forward`는 미리보기 기능이라 사용할 수 없었다.
 
 ## 처음 한 번
 
